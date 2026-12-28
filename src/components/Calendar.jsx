@@ -3,6 +3,7 @@ import { agenda, dayLabel, daysUntil, inDays, monday, nextBig, nyDate, taiwanTim
 import { fmtDay, nameOf } from '../lib/intel.js';
 import { PageHead, Status, Tabs } from './ui.jsx';
 import Logo from './Logo.jsx';
+import Notices from './Notices.jsx';
 
 const SESSION = { pre: '開盤前公布', post: '收盤後公布' };
 /** "-6K" → "-0.6 萬" */
@@ -28,6 +29,7 @@ export default function Calendar({ intel, values, onOpenStock }) {
       <div className="grid items-start gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_288px]">
         <div className="min-w-0">
           <Next />
+          <Notices />
           <Tabs minor label="篩選行事曆" value={kind} onChange={setKind} className="-ml-1 mb-2 mt-6" options={[['all', '全部'], ['macro', `經濟數據 ${count('macro')}`], ['earn', `標的財報 ${count('earn')}`]]} />
           {weeks.map((w) => (
             <section key={w.start} className="mb-2">
