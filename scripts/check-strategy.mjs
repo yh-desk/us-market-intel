@@ -1,6 +1,6 @@
 // Checks for the V5 trading rule and the Chinese news classifier, on made-up data with a known answer.
-import { RULE, candidate, judge, marketGate, gateHistory, shouldSwitch, stopFrom, halfFrom, atrShare, medianTurnover, hasBreak, returnOver, smaLast } from '../src/quant/strategy.js';
-import { candidates, checklist, gapOf, groupNews, groupRows, inPhase, isInflow, isIntraday, mergeNews, moneyStory, phaseKey, standing, tradingViewUrl } from '../src/lib/intel.js';
+import { RULE, candidate, judge, marketGate, semiGate, isGreen, surge, groupFund, gateHistory, shouldSwitch, switchReason, stopFrom, halfFrom, atrShare, hasBreak, returnOver, smaLast } from '../src/quant/strategy.js';
+import { byStatusThenRank, candidates, checklist, lightNote, gapOf, groupNews, groupRows, inPhase, isInflow, isIntraday, mergeNews, moneyStory, phaseKey, standing, tradingViewUrl } from '../src/lib/intel.js';
 import { rankEtfs } from '../src/quant/etf.js';
 import { ETFS } from '../src/config/universe.js';
 import { classifyZh, isNews } from '../src/services/newsClassify.js';
@@ -48,6 +48,7 @@ assert(fillGaps(holed, ['2026-12-22'], [], 773.915).length === 3, 'no hourly dat
 
 // --- the rule
 assert(RULE.trail === 0.25 && near(stopFrom(200), 150), 'the stop sits 25% under the highest price');
+assert(near(stopFrom(119, 100), 119 * 0.75) && near(stopFrom(120, 100), 100.4) && near(stopFrom(200, 100), 150), 'from 20% up the stop is at least the buy price plus costs');
 assert(RULE.half === 0.4 && near(halfFrom(100), 140), 'half is sold 40% above the buy');
 const flat = line(250, 100, 0);
 const spyR = 0.01;
@@ -57,7 +58,9 @@ assert(judge(up, up.at(-1), spyR, 500).status === 0, 'an older, much higher reco
 assert(judge(up, up.at(-1), spyR, 205).status === 1, 'just below an older record is "close"');
 assert(judge(up, up.at(-1), 5).status === 0, 'weaker than SPY is never a candidate');
 assert(judge(line(250, 200, -0.2), 150, -0.9).status === 0, 'below the 200-day average is never a candidate');
-assert(judge(line(150, 100, 0.4), 160, spyR).status === 0, 'no 200-day average, no candidate');
+assert(judge(line(150, 100, 0.4), 160, spyR).status === 2 && judge(line(150, 200, -0.2), 150, -0.9).status === 0, 'under 200 days of trading the 50-day average counts');
+assert(judge(line(40, 100, 0.4), 160, spyR).status === 0, 'no 50-day average either, no candidate');
+assert(near(judge(line(100, 100, 1), 199, 0).r126, 0.99), 'a newer stock is measured since its first day');
 // D-052: the switch reminder needs both, and enough history to know
 const fall = line(250, 200, -0.2);
 assert(shouldSwitch(judge(fall, fall.at(-1), 0)), 'weaker than SPY and under the 200-day average: switch reminder');
@@ -84,10 +87,25 @@ assert(g.up === false && g.since === days[255] && near(g.close, 100), `market ga
 assert(marketGate(days, line(260, 100, 0.1)).up === true, 'a rising market passes');
 assert(marketGate(days, flat.concat(line(10, 100, 0))).up === false, 'exactly on the average is not above it');
 
-// --- volatility, liquidity, bad data
+// --- the semiconductor half of the light (D-058)
+const semiDays = line(204, 0, 1).map((i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+const semi = (...last) => semiGate(semiDays.slice(0, 200 + last.length), [...line(200, 100, 0), ...last]);
+assert(semi(99).up && !semi(97).up, 'weak only when more than 2% under the average');
+assert(!semi(97, 101).up && semi(97, 103).up && semi(97, 103, 99).up, 'recovers only more than 2% above it, and then stays');
+assert(semi(97, 101).since === semiDays[200] && semiGate(semiDays, line(150, 100, 0)) === null, 'since when, and no answer without 200 days');
+assert(isGreen({ up: true, semi: { up: true } }) && !isGreen({ up: true, semi: { up: false } }) && !isGreen({ up: false, semi: { up: true } }) && isGreen({ up: true }), 'both halves must be fine');
+assert(lightNote({ up: true, semi: { up: false } }) === '半導體轉弱' && lightNote({ up: false, semi: { up: false } }) === '兩個都轉弱', 'the light names its weak half');
+
+// --- reminders (D-058)
+const vols = (n) => line(100, 100, 1).map((raw, i) => ({ raw, volume: i === 99 ? n : 100 }));
+assert(surge(vols(200)) && !surge(vols(199)) && !surge(vols(200).slice(-60)), 'twice the usual volume, with enough history');
+assert(!surge([...vols(100).slice(0, -1), { raw: 197, volume: 300 }]), 'a down day is not a surge');
+assert(groupFund('Semiconductors', 'XLK') === 'SMH' && groupFund('Software', 'XLK') === 'XLK' && groupFund(undefined, 'XLE') === 'XLE', 'the fund of a group');
+assert(switchReason({ m200: 1, r126: 0, above: true, strong: true, weakGroup: 'SMH' }).includes('SMH') && switchReason({ m200: 1, r126: 0, above: true, strong: true }) === null, 'a weak group is a reason to look again');
+
+// --- volatility, bad data
 const bars = line(100, 100, 0).map((close) => ({ close, high: 102, low: 98, volume: 1e6 }));
 assert(near(atrShare(bars), 0.04), `ATR of a 4-point range on 100 is 4%, got ${atrShare(bars)}`);
-assert(near(medianTurnover(bars), 1e8), 'median turnover');
 assert(hasBreak([100, 1000]) && hasBreak([100, 4]) && !hasBreak([100, 300, 40]), 'split errors are caught, real moves are not');
 
 // --- page helpers
@@ -100,7 +118,12 @@ const intel = {
 };
 assert(candidates(intel).map((c) => c.sym).join() === 'UP,NEAR' && candidates(intel, { calm: true }).length === 3, 'default list leaves out stocks that barely move');
 assert(near(gapOf(intel.stocks.NEAR), 0.03) && gapOf(intel.stocks.UP) === 0, 'distance to the record');
-assert(checklist(intel.stocks.UP, intel).map((c) => c.ok).join() === 'true,true,true,false', 'checklist follows the four conditions');
+assert(checklist(intel.stocks.UP, intel).map((c) => c.ok).join() === 'true,true,true,true,true,false', 'checklist follows the conditions of the rule');
+assert(checklist({ ...intel.stocks.UP, cap: 4999 }, intel)[3].ok === false && checklist({ ...intel.stocks.UP, cap: 5000 }, intel)[3].ok, 'five billion dollars, stored in millions');
+{
+  const c = (sym, st, good, cap) => ({ sym, cap, q: { good }, s: { st } });
+  assert([c('A', 1, true, 900), c('B', 2, false, 800), c('C', 2, true, 5), c('D', 2, true, 70)].sort(byStatusThenRank).map((x) => x.sym).join() === 'D,C,B,A', 'at a record first, then healthy companies, then size');
+}
 assert(standing(intel.stocks.WEAK).text === '半年輸給大盤', 'the watchlist names the failing condition');
 const rows = groupRows(intel, new Set(['WEAK']));
 assert(rows.find((r) => r.key === 'A').cands.length === 2 && rows.find((r) => r.key === 'B').watched[0] === 'WEAK', 'group counts');

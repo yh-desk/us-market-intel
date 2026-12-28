@@ -1,7 +1,7 @@
-import { CHECKS, checklist, fmtDay, fmtGrowth, fmtMoney, movesEnough, nameOf, phaseInfo, tradingViewUrl } from '../lib/intel.js';
+import { CHECKS, checklist, fmtDay, fmtGrowth, fmtMoney, lightNote, nameOf, phaseInfo, tradingViewUrl } from '../lib/intel.js';
 import { fmtNum } from '../lib/format.js';
 import { btn, Modal, Pct, Row, Status, WatchButton } from './ui.jsx';
-import { halfFrom, shouldSwitch, stopFrom } from '../quant/strategy.js';
+import { halfFrom, isGreen, RULE, stopFrom, switchReason } from '../quant/strategy.js';
 import NewsList from './NewsList.jsx';
 import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
@@ -16,7 +16,7 @@ const AVERAGES = [
   ['m200', '200 日均線', '長期，換股看這條'],
 ];
 
-/** One company: the four conditions first, then what to know before buying. */
+/** One company: the conditions of the rule first, then what to know before buying. */
 export default function StockDrawer({ sym, intel, news, watch, onOpenGroup, onClose }) {
   const s = intel.stocks[sym];
   const ind = intel.industries[s.ind];
@@ -54,7 +54,7 @@ export default function StockDrawer({ sym, intel, news, watch, onOpenGroup, onCl
           <WatchButton sym={sym} watch={watch} long />
         </div>
 
-        <H note={s.s.usable ? `${passed} / 4 成立` : null}>策略四項條件</H>
+        <H note={s.s.usable ? `${passed} / ${list.length} 成立` : null}>買進條件</H>
         <ul className="divide-y divide-hair border-y border-hair">
           {list.map((c) => (
             <li key={c.label} className="flex items-start gap-2.5 py-2.5">
@@ -69,8 +69,10 @@ export default function StockDrawer({ sym, intel, news, watch, onOpenGroup, onCl
         </ul>
         <p className="mb-6 mt-2 text-sm text-mute">
           {!s.s.usable
-            ? '這檔上市不到一年或成交太少，不適用這套策略。'
-            : `${passed === 4 ? '四項都成立。收盤確認後，隔天開盤買。' : passed === 3 && !intel.market.up ? '只有大盤不成立。收盤確認後，隔天開盤要買最多買一半。' : '還有 ' + (4 - passed) + ' 項不成立，先不買。'}${movesEnough(s) ? '' : '這檔日波動偏小，所以不在預設名單裡。'}`}
+            ? '這檔市值不到 50 億美元、上市太短，或股價資料有問題，不適用這套策略。'
+            : passed === list.length ? '全部成立。收盤確認後，隔天開盤買。'
+              : passed === list.length - 1 && !isGreen(intel.market) ? `個股條件都成立，但${lightNote(intel.market)}，先不要買。`
+                : `還有 ${list.length - passed} 項不成立，先不買。`}
         </p>
 
         <H note="現價比均線高或低多少">關鍵均線</H>
@@ -88,10 +90,10 @@ export default function StockDrawer({ sym, intel, news, watch, onOpenGroup, onCl
         <H>買進前先知道</H>
         <div className="mb-6 divide-y divide-hair border-y border-hair">
           <Row label="用現價買，停損價會在"><span className="num font-medium">{fmtNum(stopFrom(s.price))}</span></Row>
+          <Row label="漲過這裡，停損價至少守在買進價"><span className="num font-medium">{fmtNum(s.price * (1 + RULE.guard))}</span></Row>
           <Row label="漲到這裡先賣一半"><span className="num font-medium">{fmtNum(halfFrom(s.price))}</span></Row>
           <Row label="族群">{ind ? <><button onClick={() => onOpenGroup(s.ind)} className="underline decoration-edge underline-offset-4 hover:decoration-ink">{ind.name}</button>　<Status color={phaseInfo(ind).color} className="text-sm text-mute">{phaseInfo(ind).label}</Status></> : '未分類'}</Row>
           <Row label="財報日">{s.er ? <span>{fmtDay(s.er.d)}{s.er.t ? ` ${SESSION[s.er.t]}` : ''}（預計）</span> : '兩週內沒有'}</Row>
-          <Row label="每天平均波動"><span className="num">{s.s.vol == null ? '—' : `${(s.s.vol * 100).toFixed(1)}%`}</span></Row>
           <Row label="每天成交金額"><span className="num">{fmtMoney(s.dv)}</span></Row>
           <Row label="近一週"><Pct value={s.r5} digits={1} /></Row>
           <Row label="近一月"><Pct value={s.r21} digits={1} /></Row>
@@ -120,10 +122,10 @@ export default function StockDrawer({ sym, intel, news, watch, onOpenGroup, onCl
 }
 
 function switchText(s) {
-  if (s.m200 == null || s.r126 == null) return '資料不足';
-  if (shouldSwitch(s)) return <><Status color="#c98a00">考慮換股</Status><span className="block text-sm text-mute">輸大盤，也低於 200 日均線</span></>;
+  const why = switchReason(s);
+  if (why) return <><Status color="#c98a00">考慮換股</Status><span className="block text-sm text-mute">{why}</span></>;
   if (!s.strong) return '留意：半年漲幅輸給大盤';
-  if (!s.above) return '留意：低於 200 日均線';
+  if (!s.above) return `留意：低於 ${s.m200 == null ? 50 : 200} 日均線`;
   return <Status color="#1a9e4b">不用換</Status>;
 }
 

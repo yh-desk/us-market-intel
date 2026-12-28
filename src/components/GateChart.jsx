@@ -6,13 +6,14 @@ const H = 210;
 const TOP = 14;
 const BOTTOM = 26;
 const RIGHT = 118; // room for the names at the line ends
-const LINES = [
-  { key: 'close', name: 'SPY', stroke: 'var(--color-ink)' },
+const linesFor = (name) => [
+  { key: 'close', name, stroke: 'var(--color-ink)' },
   { key: 'm200', name: '200 日均線', stroke: '#8d867e', dash: '5 4' },
 ];
 
-/** SPY against its 200-day average over half a year: condition 4 of the rule, drawn. */
-export default function GateChart({ history, since, up }) {
+/** An index against its 200-day average over half a year: one half of the light, drawn. */
+export default function GateChart({ name, history, since, up, words = ['站上', '跌破'] }) {
+  const LINES = linesFor(name);
   const box = useRef(null);
   const [w, setW] = useState(560);
   const [at, setAt] = useState(null);
@@ -47,7 +48,7 @@ export default function GateChart({ history, since, up }) {
 
   return (
     <figure ref={box} className="relative m-0 w-full touch-pan-y" onPointerMove={move} onPointerLeave={() => setAt(null)}>
-      <svg width={w} height={H} className="block max-w-full" role="img" aria-label={`近半年 SPY 與 200 日均線。最新收盤 ${fmtNum(ends.find((l) => l.key === 'close').v)}，200 日均線 ${fmtNum(ends.find((l) => l.key === 'm200').v)}。`}>
+      <svg width={w} height={H} className="block max-w-full" role="img" aria-label={`近半年${name}與 200 日均線。最新收盤 ${fmtNum(ends.find((l) => l.key === 'close').v)}，200 日均線 ${fmtNum(ends.find((l) => l.key === 'm200').v)}。`}>
         {months.map(([d, i]) => (
           <text key={d} x={x(i)} y={H - 6} fontSize="13" fill="var(--color-mute)">{Number(d.slice(5, 7))} 月</text>
         ))}
@@ -58,8 +59,8 @@ export default function GateChart({ history, since, up }) {
         {cross > 0 && at == null && (
           <g>
             <line x1={x(cross)} x2={x(cross)} y1={noteTop ? TOP + 8 : y(history.close[cross])} y2={noteTop ? y(history.close[cross]) : H - BOTTOM - 12} stroke="var(--color-edge)" />
-            <circle cx={x(cross)} cy={y(history.close[cross])} r="5" fill={up ? '#1a9e4b' : '#c98a00'} stroke="var(--color-surface)" strokeWidth="2" />
-            <text x={x(cross)} y={noteTop ? TOP + 2 : H - BOTTOM} textAnchor={x(cross) > w - RIGHT - 30 ? 'end' : 'middle'} fontSize="13" fill="var(--color-ink)" stroke="var(--color-surface)" strokeWidth="4" paintOrder="stroke">{fmtDay(since)} {up ? '站上' : '跌破'}</text>
+            <circle cx={x(cross)} cy={y(history.close[cross])} r="5" fill={up ? '#1a9e4b' : '#d73a49'} stroke="var(--color-surface)" strokeWidth="2" />
+            <text x={x(cross)} y={noteTop ? TOP + 2 : H - BOTTOM} textAnchor={x(cross) > w - RIGHT - 30 ? 'end' : 'middle'} fontSize="13" fill="var(--color-ink)" stroke="var(--color-surface)" strokeWidth="4" paintOrder="stroke">{fmtDay(since)} {words[up ? 0 : 1]}</text>
           </g>
         )}
         {ends.map((l) => (
@@ -78,7 +79,7 @@ export default function GateChart({ history, since, up }) {
       </svg>
       {at != null && (
         <div className="num pointer-events-none absolute top-0 z-10 whitespace-nowrap rounded-lg bg-ink px-3 py-2 text-xs text-white" style={{ left: Math.min(Math.max(0, x(at) - 74), w - 156) }}>
-          {fmtDay(history.dates[at])}　SPY {fmtNum(history.close[at])}<br />200 日均線 {fmtNum(history.m200[at])}
+          {fmtDay(history.dates[at])}　{name} {fmtNum(history.close[at])}<br />200 日均線 {fmtNum(history.m200[at])}
         </div>
       )}
     </figure>

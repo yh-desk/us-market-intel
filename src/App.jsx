@@ -167,7 +167,12 @@ function Dashboard() {
                 <>
                   <PageHead title={NAMES.more} sub="大盤走勢，還有各板塊 ETF 的價格強弱。" />
                   <div className="grid min-w-0 gap-9">
-                    {intel?.market.history && <Block title="SPY 和 200 日均線" note="大盤條件看這兩條線"><GateChart history={intel.market.history} since={intel.market.since} up={intel.market.up} /></Block>}
+                    {intel?.market.history && (
+                      <div className="grid min-w-0 gap-x-6 gap-y-9 lg:grid-cols-2">
+                        <Block title="大盤和 200 日均線" note="收在線下就是轉弱"><GateChart name="SPY" history={intel.market.history} since={intel.market.since} up={intel.market.up} /></Block>
+                        {intel.market.semi && <Block title="費城半導體和 200 日均線" note="低於線 2% 以上就是轉弱"><GateChart name="費半" history={intel.market.semi.history} since={intel.market.semi.since} up={intel.market.semi.up} words={['恢復', '轉弱']} /></Block>}
+                      </div>
+                    )}
                     <div className="grid min-w-0 items-start gap-x-6 gap-y-9 lg:grid-cols-5">
                       <div className="min-w-0 lg:col-span-3"><ErrorBoundary name="相對輪動圖"><RRGChart groups={analysis.groups} onSelect={openPanel} /></ErrorBoundary></div>
                       <div className="min-w-0 lg:col-span-2"><ErrorBoundary name="輪轉摘要"><Insights insights={analysis.insights} groups={analysis.groups} onSelect={openPanel} /></ErrorBoundary></div>

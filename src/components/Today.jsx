@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { candidates, fmtDay, fmtGap, isInflow, nameOf, phaseInfo, phaseKey } from '../lib/intel.js';
+import { byStatusThenRank, candidates, fmtDay, fmtGap, isInflow, nameOf, phaseInfo, phaseKey } from '../lib/intel.js';
 import { daysUntil, inDays, nextBig, taiwanTime } from '../lib/agenda.js';
 import { fmtNum, marketStatus } from '../lib/format.js';
+import { isGreen } from '../quant/strategy.js';
 import { btn, PageHead, Status, Tabs, WatchButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
@@ -56,10 +57,7 @@ function NextRelease({ onTab }) {
 
 function Picks({ intel, watch, etfs, onOpenStock, onTab }) {
   const [filter, setFilter] = useState('all');
-  const pool = useMemo(
-    () => candidates(intel).sort((a, b) => (b.s.isNew ? 1 : 0) - (a.s.isNew ? 1 : 0) || b.s.st - a.s.st || a.gap - b.gap || b.dv - a.dv),
-    [intel],
-  );
+  const pool = useMemo(() => candidates(intel).sort(byStatusThenRank), [intel]);
   const kinds = [
     ['all', '全部', () => true],
     ['flow', '資金流入', (c) => isInflow(intel.industries[c.ind])],
@@ -70,15 +68,15 @@ function Picks({ intel, watch, etfs, onOpenStock, onTab }) {
   const kind = kinds.find((x) => x.k === filter) ?? kinds[0];
   const list = pool.filter(kind.test);
 
-  const up = intel.market.up;
+  const up = isGreen(intel.market);
 
   return (
     <section className="card min-w-0 p-5 md:p-6" aria-labelledby="picks-title">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="picks-title" className="text-xl font-medium">{up ? '可以考慮進場的標的' : '可以考慮的標的'}</h2>
+        <h2 id="picks-title" className="text-xl font-medium">{up ? '可以考慮進場的標的' : '先觀察的標的'}</h2>
         <button onClick={() => onTab('cands')} className={`${btn('quiet', true)} -mr-4`}>看全部 {pool.length} 檔</button>
       </div>
-      <p className="mt-2 text-mute">{up ? '大盤條件成立。收盤創歷史新高的，隔天開盤照腳本買。' : '大盤還沒站回均線。收盤創歷史新高的，要買最多買一半。'}</p>
+      <p className="mt-2 text-mute">{up ? '收盤創歷史新高的，隔天開盤照腳本買。' : '市場轉弱，先不要買。恢復後再從這裡挑。'}已站上新高的在前，再看公司體質和市值。</p>
       <Tabs minor label="篩選標的" value={kind.k} onChange={setFilter} options={kinds.map((x) => [x.k, `${x.label} ${x.n}`])} className="-ml-1 mb-1 mt-3 flex-wrap [&>button]:px-3.5" />
       {list.length ? (
         <ul>

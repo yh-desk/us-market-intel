@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { candidates, fmtDay, fmtGap, isInflow, nameOf, phaseInfo, tvSymbol } from '../lib/intel.js';
+import { byRank, candidates, fmtDay, fmtGap, fmtMoney, isInflow, lightNote, nameOf, phaseInfo, tvSymbol } from '../lib/intel.js';
 import { fmtNum } from '../lib/format.js';
+import { isGreen } from '../quant/strategy.js';
 import { btn, Check, PageHead, Pct, Status, Tabs, Tag, WatchButton } from './ui.jsx';
 import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
@@ -8,6 +9,8 @@ import Logo from './Logo.jsx';
 const TOP_GROUPS = 6;
 const PAGE = 15;
 const SORTS = {
+  rank: { cmp: byRank },
+  cap: { cmp: (a, b) => (b.cap ?? 0) - (a.cap ?? 0), dir: 'descending' },
   gap: { cmp: (a, b) => a.gap - b.gap || b.dv - a.dv, dir: 'ascending' },
   r126: { cmp: (a, b) => b.s.r126 - a.s.r126, dir: 'descending' },
   vol: { cmp: (a, b) => b.s.vol - a.s.vol, dir: 'descending' },
@@ -18,7 +21,7 @@ export default function Candidates({ intel, watch, group, views, onGroupChange, 
   const [flow, setFlow] = useState(false);
   const [good, setGood] = useState(false);
   const [calm, setCalm] = useState(false);
-  const [sort, setSort] = useState('gap');
+  const [sort, setSort] = useState('rank');
 
   const pool = useMemo(() => candidates(intel, { calm }).filter((c) => (!good || c.q.good) && (!flow || isInflow(intel.industries[c.ind]))), [intel, calm, good, flow]);
   const groups = useMemo(() => {
@@ -46,7 +49,7 @@ export default function Candidates({ intel, watch, group, views, onGroupChange, 
 
   return (
     <>
-      <PageHead title="可交易標的" sub={`${list.length} 檔，${intel.live ? '盤中' : '收盤'}資料 ${fmtDay(intel.date)}。${intel.market.up ? '大盤條件成立，可以找買點。' : '大盤偏弱，要買最多買一半。'}`}>
+      <PageHead title="可交易標的" sub={`${list.length} 檔，${intel.live ? '盤中' : '收盤'}資料 ${fmtDay(intel.date)}。${isGreen(intel.market) ? '大盤和半導體都沒轉弱，可以找買點。' : `${lightNote(intel.market)}，先觀察，不要買。`}`}>
         <button onClick={download} disabled={!list.length} title="下載成 TradingView 可以匯入的 .txt 檔" className={btn('primary')}>
           <Icon name="download" /> 下載清單
         </button>
@@ -68,6 +71,8 @@ export default function Candidates({ intel, watch, group, views, onGroupChange, 
       {good && <p className="mb-2 text-sm text-mute">好公司：營收年增 10% 以上、近四季有賺錢，其他財務檢查最多一項不合格。</p>}
       {calm && <p className="mb-2 text-sm text-mute">低波動：每天平均波動不到 2.5%。回測中，只收波動夠大的股票報酬比較高，所以平常不列。</p>}
 
+      <p className="mb-2 text-sm text-mute">{sort === 'rank' ? '排序：好公司在前，再照市值大到小。點欄位名稱可以換排序。' : <button onClick={() => setSort('rank')} className="font-medium text-ink underline decoration-edge underline-offset-4 hover:decoration-ink">改回好公司在前</button>}</p>
+
       {list.length === 0 ? (
         <p className="card px-6 py-10 text-center text-mute">
           {pool.length ? '這個族群目前沒有符合條件的標的。' : good || flow ? '目前沒有標的同時符合這些條件，可以取消上面的勾選。' : '今天沒有股票符合策略條件。'}
@@ -79,6 +84,7 @@ export default function Candidates({ intel, watch, group, views, onGroupChange, 
             <tr className="border-b border-hair text-left text-sm text-mute">
               <th scope="col" className="py-2 pl-4 pr-2 font-normal md:pl-5">標的</th>
               <th scope="col" className="hidden px-2 py-2 font-normal lg:table-cell">族群</th>
+              <SortHead id="cap" sort={sort} onSort={setSort} className="hidden nav:table-cell">市值</SortHead>
               <th scope="col" className="px-2 py-2 text-right font-normal">現價</th>
               <th scope="col" className="hidden px-2 py-2 text-right font-normal sm:table-cell">要站上</th>
               <SortHead id="gap" sort={sort} onSort={setSort}>還差</SortHead>
@@ -94,7 +100,8 @@ export default function Candidates({ intel, watch, group, views, onGroupChange, 
       )}
 
       <div className="mt-4 max-w-[70ch] space-y-1 text-sm text-mute">
-        <p>名單條件和 TradingView 腳本相同：高於 200 日均線、半年漲得比 SPY 多、接近或站上歷史最高收盤。收盤創新高，隔天開盤才買，停利和停損看<button onClick={onShowRules} className="font-medium text-ink underline decoration-edge underline-offset-4 hover:decoration-ink">買賣規則</button>。</p>
+        <p>名單條件和 TradingView 腳本相同：市值 50 億美元以上、高於 200 日均線、半年漲得比 SPY 多、每天平均波動 2.5% 以上、接近或站上歷史最高收盤。每天成交不到 1,500 萬美元的不列，太冷門不好買賣。收盤創新高，隔天開盤才買，停利和停損看<button onClick={onShowRules} className="font-medium text-ink underline decoration-edge underline-offset-4 hover:decoration-ink">買賣規則</button>。</p>
+        <p>帶量上漲：前一個交易日上漲、成交量是平常的兩倍以上，而且 5、10、20、60 日均線由上往下排好。只是提醒，不是買點。</p>
         <p>過去二十年，離新高 5% 以內的這類股票，六到八成在 20 個交易日內創了新高，但創新高不代表會賺錢。這是條件篩選，不是買賣建議。</p>
       </div>
     </>
@@ -120,7 +127,7 @@ function Section({ title, note, rows, intel, watch, onOpenStock }) {
   return (
     <tbody>
       <tr>
-        <th scope="rowgroup" colSpan={8} className="px-4 pb-2 pt-5 text-left font-medium md:px-5">
+        <th scope="rowgroup" colSpan={9} className="px-4 pb-2 pt-5 text-left font-medium md:px-5">
           {title} <span className="num font-normal text-mute">{rows.length}</span>
           {note && <span className="ml-2 text-sm font-normal text-mute">{note}</span>}
         </th>
@@ -139,6 +146,7 @@ function Section({ title, note, rows, intel, watch, onOpenStock }) {
               </span>
               <span className="mt-0.5 flex flex-wrap items-center gap-1 empty:hidden">
                 {c.s.isNew && <Tag color="#1a9e4b">剛站上</Tag>}
+                {c.s.surge && <Tag color="#2f7de1">帶量上漲</Tag>}
                 {c.er && <Tag color="#c98a00">{fmtDay(c.er.d)} 財報</Tag>}
                 {c.q.good && <Tag>好公司</Tag>}
                 <span className="truncate text-xs text-mute lg:hidden">{ind?.name}</span>
@@ -150,6 +158,7 @@ function Section({ title, note, rows, intel, watch, onOpenStock }) {
               <span className="block">{ind?.name ?? '未分類'}</span>
               {ind && <Status color={phaseInfo(ind).color} className="text-xs text-mute">{phaseInfo(ind).label}</Status>}
             </td>
+            <td className="num hidden whitespace-nowrap px-2 py-2.5 text-right nav:table-cell">{fmtMoney(c.cap)}</td>
             <td className="num px-2 py-2.5 text-right">
               {fmtNum(c.price)}
               <Pct value={c.r1} digits={1} className="block text-sm" />
@@ -167,7 +176,7 @@ function Section({ title, note, rows, intel, watch, onOpenStock }) {
       })}
       {rows.length > PAGE && (
         <tr>
-          <td colSpan={8} className="border-t border-hair px-4 py-3 md:px-5">
+          <td colSpan={9} className="border-t border-hair px-4 py-3 md:px-5">
             <button onClick={() => setAll((v) => !v)} className={btn('onCard', true)}>
               {all ? '收合' : `顯示全部 ${rows.length} 檔`}
             </button>

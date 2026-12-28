@@ -3,6 +3,7 @@
 
 import { closeMinute } from '../config/calendar.js';
 import { SECTORS } from '../config/universe.js';
+import { RULE, isGreen } from '../quant/strategy.js';
 
 /** The round trip of money through a group, in order (V7, D-044). */
 export const PHASES = {
@@ -26,7 +27,6 @@ export const CHECKS = [
 ];
 
 export const REACH = 0.12; // farther than this from the high is not "on its way" yet
-const MIN_VOL = 0.025; // same as RULE.minAtr: the default list only holds stocks that move enough (D-029)
 
 /** A 5,000% growth rate only says last year's base was tiny. */
 export const fmtGrowth = (x) => (x == null ? '—' : x > 9.99 ? '>999%' : `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`);
@@ -40,7 +40,12 @@ export const nameOf = (x) => x.zh ?? x.name;
 export const gapOf = (x) => Math.max(0, x.s.rec / x.price - 1);
 /** "0.0%" would read as "already there". */
 export const fmtGap = (g) => (g > 0 && g < 0.0005 ? '不到 0.1%' : `${(g * 100).toFixed(1)}%`);
-export const movesEnough = (x) => (x.s.vol ?? 0) >= MIN_VOL;
+export const movesEnough = (x) => (x.s.vol ?? 0) >= RULE.minAtr;
+
+/** Order of every list (rule 5, D-058): healthy companies first, then the largest. Not a forecast of which one rises most. */
+export const byRank = (a, b) => (b.q.good ? 1 : 0) - (a.q.good ? 1 : 0) || (b.cap ?? 0) - (a.cap ?? 0);
+/** The same, with the stocks that can be bought (at a record) above those that are only close. */
+export const byStatusThenRank = (a, b) => b.s.st - a.s.st || byRank(a, b);
 
 /** Stocks that pass conditions 2 and 3 and are at, or within 5% of, their record close. */
 export function candidates(intel, { calm = false } = {}) {
@@ -49,16 +54,19 @@ export function candidates(intel, { calm = false } = {}) {
     .map(([sym, x]) => ({ sym, ...x, gap: gapOf(x) }));
 }
 
+/** A stock that has traded for less than 200 days is measured against its 50-day average. */
+export const lineOf = (x) => (x.s.m200 == null ? 50 : 200);
+
 /** One short phrase about where a stock stands against the rule, for the watchlist and chips. */
 export function standing(x) {
   if (x.s.st === 2) return { text: '站上新高', color: '#1a9e4b' };
   if (x.s.st === 1) return { text: `差 ${fmtGap(gapOf(x))} 到新高`, color: '#2f7de1' };
   const gap = gapOf(x); // a price that would have to double says enough without the number
-  const why = !x.s.above ? '在 200 日均線下' : !x.s.strong ? '半年輸給大盤' : gap > 1 ? '離高點很遠' : `離高點 ${(gap * 100).toFixed(0)}%`;
+  const why = !x.s.above ? `在 ${lineOf(x)} 日均線下` : !x.s.strong ? '半年輸給大盤' : gap > 1 ? '離高點很遠' : `離高點 ${(gap * 100).toFixed(0)}%`;
   return { text: x.s.usable ? why : '不適用這套策略', color: '#a39b92' };
 }
 
-/** The four conditions of the TradingView script, for one stock. */
+/** The conditions of the TradingView script, for one stock. The last one is the light: the same for every stock. */
 export function checklist(x, intel) {
   const n = (v) => (v == null ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const p = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`);
@@ -66,11 +74,16 @@ export function checklist(x, intel) {
   const at = x.price >= x.s.rec;
   return [
     { label: x.s.exact ? '站上歷史最高收盤' : '站上近一年最高收盤', ok: at, value: `${n(x.price)} / ${n(x.s.rec)}`, note: at ? null : `還差 ${fmtGap(gapOf(x))}${x.s.exact ? '' : '，歷史最高可能更高'}` },
-    { label: '高於 200 日均線', ok: x.s.above, value: `${n(x.price)} / ${n(x.s.m200)}` },
+    { label: `高於 ${lineOf(x)} 日均線`, ok: x.s.above, value: `${n(x.price)} / ${n(x.s.m200 ?? x.s.m50)}`, note: lineOf(x) === 50 ? '上市還不到 200 個交易日，改看 50 日均線' : null },
     { label: '半年比大盤強', ok: x.s.strong, value: `${p(x.s.r126)} / SPY ${p(m.r126)}` },
-    { label: '大盤在 200 日均線上', ok: m.up, value: `SPY ${n(m.close)} / ${n(m.m200)}` },
+    { label: `市值 ${RULE.minCap / 1e8} 億美元以上`, ok: x.cap == null || x.cap * 1e6 >= RULE.minCap, value: x.cap == null ? '—' : fmtMoney(x.cap) },
+    { label: `每天平均波動 ${RULE.minAtr * 100}% 以上`, ok: movesEnough(x), value: x.s.vol == null ? '—' : `${(x.s.vol * 100).toFixed(1)}%` },
+    { label: '大盤和半導體都沒轉弱', ok: isGreen(m), value: lightNote(m) },
   ];
 }
+
+/** Which half of the light is off, in a few words. */
+export const lightNote = (m) => (isGreen(m) ? '都沒轉弱' : !m.up && m.semi?.up === false ? '兩個都轉弱' : m.up ? '半導體轉弱' : '大盤轉弱');
 
 /** Passes conditions 2 and 3 and moves enough; only the record is still more than 5% away. */
 const onlyFar = (x) => x.s.usable && x.s.st === 0 && x.s.above && x.s.strong && movesEnough(x);
@@ -88,7 +101,7 @@ export function groupRows(intel, watchSet, options) {
   for (const sym of watchSet) if (intel.stocks[sym]?.ind) slot(intel.stocks[sym].ind).watched.push(sym);
   return Object.entries(intel.industries).map(([key, i]) => {
     const g = by[key] ?? { cands: [], near: [], good: [], watched: [] };
-    g.cands.sort((a, b) => a.gap - b.gap || b.dv - a.dv);
+    g.cands.sort(byStatusThenRank);
     g.good.sort((a, b) => b.dv - a.dv);
     g.near.sort((a, b) => a.gap - b.gap);
     return { key, ...i, ...g, at: g.cands.filter((c) => c.s.st === 2).length };

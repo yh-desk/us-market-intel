@@ -62,7 +62,10 @@ export function withQuotes(prev, quotes, now) {
   return {
     data: {
       ...prev, generatedAt: now, stocks,
-      market: { ...prev.market, price: spy ?? prev.market.price },
+      market: {
+        ...prev.market, price: spy ?? prev.market.price,
+        ...(prev.market.semi ? { semi: { ...prev.market.semi, price: fresh('^SOX') ?? prev.market.semi.price } } : {}),
+      },
       bench: { ...prev.bench, r5: moved(prev.bench.r5, k), r21: moved(prev.bench.r21, k) },
     },
     updated,

@@ -19,7 +19,7 @@ import { refreshMode, withQuotes } from './quick.mjs';
 import { INDUSTRY_ZH } from './industry-zh.mjs';
 import { classify, isNews } from '../src/services/newsClassify.js';
 import { alignTo, blockEnds, stockMetrics, industryRadar, qualityChecks, MIN_MEMBERS } from '../src/quant/radar.js';
-import { RULE, candidate, statusOf, marketGate, gateHistory, returnOver, atrShare, medianTurnover, hasBreak } from '../src/quant/strategy.js';
+import { RULE, candidate, statusOf, marketGate, semiGate, isGreen, surge, groupFund, gateHistory, returnOver, atrShare, hasBreak, smaLast } from '../src/quant/strategy.js';
 import { isIntraday } from '../src/lib/intel.js';
 
 const OUT = new URL('../public/data/market.json', import.meta.url);
@@ -30,6 +30,7 @@ const MIN_CAP = 1e9;
 const MIN_DOLLAR_VOLUME = 1.5e7;
 const NEWS_TOP = 500;
 const EARNINGS_DAYS = 14;
+const SEMI = '^SOX'; // PHLX semiconductor index, the second half of the light
 const SAVE_MAP = process.argv.includes('--save-map');
 const FULL = SAVE_MAP || process.argv.includes('--full');
 const log = logger('fetch-market');
@@ -198,7 +199,7 @@ async function fetchEarnings(today) {
 
 /** Prices and candidate status only. Returns false when too many quotes are missing, so the full job runs instead. */
 async function quick(prev, now, secs) {
-  const { data, updated, check } = withQuotes(prev, await yahooQuotes([...new Set(['SPY', ...Object.keys(prev.stocks)])]), now);
+  const { data, updated, check } = withQuotes(prev, await yahooQuotes([...new Set(['SPY', SEMI, ...Object.keys(prev.stocks)])]), now);
   const total = Object.keys(prev.stocks).length;
   if (updated < total * 0.8) {
     log(`quick update: only ${updated} of ${total} quotes, doing the full job`);
@@ -237,11 +238,15 @@ async function main() {
   if (mode === 'quick' && (await quick(prev, now, secs))) return undefined;
 
   const spy = await yahooBars('SPY', '2y');
+  // Five years, so that the 2% band starts from a state that no longer matters.
+  const sox = await yahooBars(SEMI, '5y').catch((e) => log(`semiconductor index failed (${e.message})`));
+  // The last known state is better than no light, but a light with only one half would be wrong.
+  if (!sox && !prev?.market.semi) throw new Error('no semiconductor index, so no light');
   const date = spy.at(-1).date;
   const live = isIntraday(now, date);
 
-  // `sectors` came with V7 and the 20- and 50-day averages with V7.3: without them the prices have to be read once more.
-  if (prev?.sectors && Object.values(prev.stocks).some((x) => x.s.m50) && !live && !prev.live && prev.date === date) {
+  // `semi` came with V7.8: without it the prices have to be read once more.
+  if (prev?.sectors && prev.market.semi && !live && !prev.live && prev.date === date) {
     log(`market shut and ${date} already covered: refreshing news only`);
     const cands = Object.keys(prev.stocks).filter((k) => prev.stocks[k].s.st);
     const top = Object.keys(prev.stocks).sort((a, b) => prev.stocks[b].dv - prev.stocks[a].dv).slice(0, NEWS_TOP);
@@ -270,7 +275,7 @@ async function main() {
       try {
         const c = await yahooChart(sym, '1y');
         // Too new to measure, or no longer trading.
-        if (c.bars.length < 70 || dates.indexOf(c.bars.at(-1).date) < dates.length - 3) throw new Error('history');
+        if (c.bars.length < RULE.minBars || dates.indexOf(c.bars.at(-1).date) < dates.length - 3) throw new Error('history');
         charts[sym] = c;
       } catch { noPrice++; }
     }, 10),
@@ -298,16 +303,17 @@ async function main() {
   // The trading rule. An unfinished session is left out of every average; only the price is current.
   const completed = (bars) => (live && bars.at(-1).date === date ? bars.slice(0, -1) : bars);
   const spyCloses = completed(spy).map((b) => b.raw);
-  const oldest = new Date(Date.parse(date) - RULE.minAgeDays * 86400000).toISOString().slice(0, 10);
   for (const u of universe) {
-    const { bars, firstTrade } = charts[u.sym];
-    u.closes = completed(bars).map((b) => b.raw);
+    const { bars } = charts[u.sym];
+    const whole = completed(bars);
+    u.closes = whole.map((b) => b.raw);
     u.live = u.closes.length < bars.length;
     u.price = bars.at(-1).raw;
     u.from = bars[0].date;
     u.rule = candidate({ closes: u.closes, price: u.price, live: u.live, spyCloses });
     u.vol = atrShare(bars);
-    u.usable = medianTurnover(bars) >= RULE.minTurnover && firstTrade != null && firstTrade <= oldest && !hasBreak(u.closes);
+    u.surge = surge(whole);
+    u.usable = (u.cap == null || u.cap >= RULE.minCap) && u.closes.length >= RULE.minBars && !hasBreak(u.closes);
     if (!u.usable) u.rule = { ...u.rule, status: 0, isNew: false };
   }
   // The 1-year high may not be the all-time record: check the older history of everything that is close.
@@ -346,6 +352,15 @@ async function main() {
   }
   const sectors = Object.fromEntries(groupBy(([sector]) => SECTOR_ETF[sector]).map(([etf, members]) => [etf, flowOf(members)]));
 
+  // The switch reminder looks at the fund of each group: true when it closed under its 200-day average.
+  const weak = {};
+  await mapLimit([...new Set(['SMH', ...Object.values(SECTOR_ETF)])], 4, async (etf) => {
+    try {
+      const c = completed(await yahooBars(etf, '1y')).map((b) => b.raw);
+      weak[etf] = c.at(-1) < smaLast(c, 200);
+    } catch { log(`  no prices for ${etf}: no group reminder`); }
+  });
+
   const [earnings, news] = await Promise.all([
     fetchEarnings(date),
     fetchStockNews([...new Set([...cands, ...universe.slice(0, NEWS_TOP)].map((u) => u.sym))]),
@@ -353,25 +368,31 @@ async function main() {
 
   // Stocks
   const stocks = {};
-  for (const { sym, ex, name, cap, metrics: m, rule, vol, usable, exact } of universe) {
+  for (const { sym, ex, name, cap, metrics: m, rule, vol, usable, exact, surge: push } of universe) {
     const [sector, industry] = map[sym] ?? [];
+    const fund = groupFund(industry, SECTOR_ETF[sector]);
     const q = quality[sym]?.checks ? quality[sym] : qualityChecks(quality[sym]?.raw ?? {}, sector);
     stocks[sym] = {
       name, ...(zh[sym] ? { zh: zh[sym] } : {}), ...(ex ? { ex } : {}), ind: industry ?? null, etf: SECTOR_ETF[sector] ?? null, cap: cap == null ? null : Math.round(cap / 1e6), price: m.price,
       r1: r4(m.r1), r5: r4(m.r5), r21: r4(m.r21), r63: r4(m.r63), atr: r4(m.atr), dv: Math.round(m.dv / 1e6),
       q: { asOf: q.asOf, growth: r4(q.growth), margin: r4(q.margin), checks: q.checks, passed: q.passed, known: q.known, good: q.good },
       // The rule: status, whether the close before was already at a record, record close (all-time if exact, else 1 year), 20-, 50- and 200-day averages, half-year return, conditions 2 and 3.
-      s: { st: rule.status, ...(rule.isNew ? { isNew: true } : {}), ...(rule.was ? { was: true } : {}), rec: r4(rule.record), exact: Boolean(exact), m20: r4(rule.m20), m50: r4(rule.m50), m200: r4(rule.m200), r126: r4(rule.r126), above: rule.above, strong: rule.strong, vol: r4(vol), usable },
+      s: { st: rule.status, ...(rule.isNew ? { isNew: true } : {}), ...(rule.was ? { was: true } : {}), rec: r4(rule.record), exact: Boolean(exact), m20: r4(rule.m20), m50: r4(rule.m50), m200: r4(rule.m200), r126: r4(rule.r126), above: rule.above, strong: rule.strong, vol: r4(vol), usable, ...(push ? { surge: true } : {}), ...(weak[fund] ? { weakGroup: fund } : {}) },
       ...(earnings[sym] ? { er: earnings[sym] } : {}),
     };
   }
 
   const done = completed(spy);
   const market = { ...marketGate(done.map((b) => b.date), spyCloses), price: spy.at(-1).raw, history: gateHistory(done.map((b) => b.date), spyCloses) };
+  // The index has its own calendar day, but trades the same hours as SPY.
+  const semi = sox ? completed(sox).filter((b) => b.date <= done.at(-1).date) : [];
+  const [semiDates, semiCloses] = [semi.map((b) => b.date), semi.map((b) => b.raw)];
+  market.semi = sox ? { ...semiGate(semiDates, semiCloses), price: sox.at(-1).raw, history: gateHistory(semiDates, semiCloses) } : prev.market.semi;
+  if (market.semi.date !== done.at(-1).date) log(`  semiconductor index is from ${market.semi.date}, SPY from ${done.at(-1).date}`);
   const size = await save({ v: VERSION, generatedAt: now, fullAt: now, date, live, qAt: keepStatements ? prev.qAt : now, market, bench: { r5: r4(benchM.r5), r21: r4(benchM.r21), r126: r4(returnOver(spyCloses, 126)) }, weeks: blockEnds(dates.length - 1).map((i) => dates[i]), sectors, industries, stocks, news });
   const states = Object.values(industries).reduce((o, i) => ((o[i.phase] = (o[i.phase] ?? 0) + 1), o), {});
   log(`done in ${secs()} → public/data/market.json (${size} KB)`);
-  log(`  SPY ${market.up ? 'above' : 'below'} its 200-day average since ${market.since} | ${Object.keys(industries).length} industries`, states, `| ${Object.keys(stocks).length} stocks, ${cands.length} candidates, ${news.length} news`);
+  log(`  light ${isGreen(market) ? 'green' : 'red'}: SPY ${market.up ? 'above' : 'below'} its 200-day average since ${market.since}, semiconductors ${market.semi.up ? 'fine' : 'weak'} since ${market.semi.since} | ${Object.keys(industries).length} industries`, states, `| ${Object.keys(stocks).length} stocks, ${cands.length} candidates, ${news.length} news`);
 }
 
 async function save(data) {
