@@ -81,10 +81,11 @@ export function Pct({ value, digits = 2, className = '' }) {
 }
 
 /** Status: a coloured dot plus words, never colour alone. */
-export function Status({ color, children, className = '' }) {
+/** `wrap` is for a sentence: it breaks into lines on a narrow screen, with the dot beside the first one. */
+export function Status({ color, children, className = '', wrap = false }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${className}`}>
-      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
+    <span className={`inline-flex gap-1.5 ${wrap ? 'items-baseline' : 'items-center whitespace-nowrap'} ${className}`}>
+      <span className={`h-2 w-2 shrink-0 rounded-full ${wrap ? '-translate-y-px' : ''}`} style={{ background: color }} aria-hidden />
       {children}
     </span>
   );

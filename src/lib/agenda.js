@@ -1,6 +1,6 @@
 // What is coming up: US releases, earnings of listed stocks, and days the market is shut (D-049).
 import { KINDS, macroEvents } from '../config/events.js';
-import { marketDays } from '../config/calendar.js';
+import { holidayOn, marketDays } from '../config/calendar.js';
 import { isCandidate } from './intel.js';
 
 const parts = (d, timeZone) => Object.fromEntries(
@@ -24,6 +24,16 @@ export function taiwanTime(date, time) {
   const h = Number(p.hour);
   const word = h < 6 ? '凌晨' : h < 12 ? '上午' : h < 18 ? '下午' : '晚上';
   return `${day(p) > date ? '隔天' : ''}${word} ${h > 12 ? h - 12 : h}:${p.minute}`;
+}
+
+/** The next 9:30 bell in New York: { date, time }, the time told in Taiwan. */
+export function nextOpen(now = new Date()) {
+  const p = parts(now, 'America/New_York');
+  const d = new Date(`${day(p)}T12:00:00Z`);
+  if (`${p.hour}:${p.minute}` >= '09:30') d.setUTCDate(d.getUTCDate() + 1);
+  while ([0, 6].includes(d.getUTCDay()) || holidayOn(d.toISOString().slice(0, 10))) d.setUTCDate(d.getUTCDate() + 1);
+  const date = d.toISOString().slice(0, 10);
+  return { date, time: taiwanTime(date, '09:30') };
 }
 
 export const daysUntil = (date, today = twDate()) => Math.round((Date.parse(date) - Date.parse(today)) / 86400000);

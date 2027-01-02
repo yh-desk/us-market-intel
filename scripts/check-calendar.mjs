@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { KINDS, macroEvents } from '../src/config/events.js';
 import { holidayOn } from '../src/config/calendar.js';
-import { agenda, dayLabel, daysUntil, inDays, monday, nextBig, nyDate, taiwanTime, twDate, weekTitle } from '../src/lib/agenda.js';
+import { agenda, dayLabel, daysUntil, inDays, monday, nextBig, nextOpen, nyDate, taiwanTime, twDate, weekTitle } from '../src/lib/agenda.js';
 import { pick } from './fetch-calendar.mjs';
 
 const all = macroEvents('2026-12-01', 430);
@@ -24,6 +24,15 @@ assert.equal(taiwanTime('2027-04-13', '08:30'), '晚上 8:30');
 assert.equal(taiwanTime('2027-01-27', '14:00'), '隔天凌晨 3:00');
 assert.equal(taiwanTime('2027-06-09', '14:00'), '隔天凌晨 2:00');
 assert.equal(nyDate(new Date('2027-01-28T03:00:00+08:00')), '2027-01-27');
+
+// The next bell skips weekends and holidays, and counts from the day in New York.
+for (const [now, date, time] of [
+  ['2027-01-02T11:00:00+08:00', '2027-01-04', '晚上 10:30'], // New Year's Day, then a weekend
+  ['2027-01-05T08:00:00+08:00', '2027-01-05', '晚上 10:30'], // Monday evening in New York: the next one is Tuesday
+  ['2027-01-05T22:29:00+08:00', '2027-01-05', '晚上 10:30'],
+  ['2027-01-16T09:00:00+08:00', '2027-01-19', '晚上 10:30'], // Martin Luther King Jr. Day
+  ['2027-07-03T09:00:00+08:00', '2027-07-06', '晚上 9:30'], // summer time, holiday observed on Monday
+]) assert.deepEqual(nextOpen(new Date(now)), { date, time }, now);
 
 // Only listed stocks bring their earnings; releases and closed days are always there.
 const stock = (st, d) => ({ name: 'x', cap: 1, s: { st, vol: 0.03 }, er: { d, t: 'post' } });

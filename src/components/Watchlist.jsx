@@ -93,7 +93,7 @@ export default function Watchlist({ watch, snapshot, news, intel, onOpenStock, o
                     </span>
                     <span className="flex flex-wrap gap-x-4 text-sm text-mute">
                       {s && <Status color={s.color}>{s.text}</Status>}
-                      {s && r.x.s.usable && switchReason(r.x.s) && <Status color="#c98a00">考慮換股：{switchReason(r.x.s)}</Status>}
+                      {s && r.x.s.usable && switchReason(r.x.s) && <Status wrap color="#c98a00">考慮換股：{switchReason(r.x.s)}</Status>}
                       {r.x?.er && <Status color="#c98a00">{fmtDay(r.x.er.d)} 財報</Status>}
                       {r.industry && <Status color={phaseInfo(r.industry).color}>{r.industry.name}資金{phaseInfo(r.industry).label}</Status>}
                     </span>

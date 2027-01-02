@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { byStatusThenRank, candidates, fmtDay, fmtGap, isInflow, nameOf, phaseInfo, phaseKey } from '../lib/intel.js';
-import { daysUntil, inDays, nextBig, taiwanTime } from '../lib/agenda.js';
+import { dayLabel, daysUntil, inDays, nextBig, nextOpen, taiwanTime } from '../lib/agenda.js';
 import { fmtNum, marketStatus } from '../lib/format.js';
 import { isGreen } from '../quant/strategy.js';
 import { btn, PageHead, Status, Tabs, WatchButton } from './ui.jsx';
@@ -15,9 +15,11 @@ const SHOW = 9;
 export default function Today({ intel, watch, updated, etfs, onOpenStock, onOpenGroup, onTab, onSearch }) {
   const now = new Date();
   const title = now.toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }).replace(/^(\d+)月(\d+)日\s*(.+)$/, '$1 月 $2 日，$3');
+  const status = marketStatus();
+  const open = status.key === 'closed' && nextOpen(now);
   return (
     <>
-      <PageHead hero title={title} sub={`美股${marketStatus().label}。${updated}`}>
+      <PageHead hero title={title} sub={`美股${status.label}${open ? `，${fmtDay(open.date)} ${dayLabel(open.date)}${open.time} 開盤` : ''}。${updated}`}>
         <button onClick={onSearch} className="hidden min-h-11 items-center gap-2.5 rounded-full border border-edge pl-4 pr-3 text-sm text-mute transition-colors hover:bg-surface md:flex">
           <Icon name="search" className="h-5 w-5" /> 找股票或族群 <kbd className="ml-3 rounded-md bg-sec px-2 font-sans text-xs">Ctrl K</kbd>
         </button>
