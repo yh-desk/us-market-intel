@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 
 const TABS = ['today', 'cands', 'etf', 'groups', 'rules', 'news', 'calendar', 'more', 'watch'];
 const read = () => {
-  const [tab, open] = window.location.hash.slice(1).split('/');
+  const hash = window.location.hash.slice(1);
+  if (hash.startsWith('sync=')) return { tab: 'watch', open: null }; // pairing link from the switchboard (watchsync.js)
+  const [tab, open] = hash.split('/');
   return { tab: TABS.includes(tab) ? tab : 'today', open: /^[A-Z][A-Z.]{0,7}$/.test(open ?? '') ? open : null };
 };
 const write = ({ tab, open }) => `#${tab}${open ? `/${open}` : ''}`;

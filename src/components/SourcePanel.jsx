@@ -1,12 +1,52 @@
+import { useState } from 'react';
 import { KEYS } from '../services/dataProvider.js';
+import { hubName } from '../lib/watchsync.js';
 import { useSettings } from '../lib/settings.jsx';
-import { Modal, Row, Tabs } from './ui.jsx';
+import { btn, Modal, Row, Tabs } from './ui.jsx';
 
 const LABEL = { live: '即時', snapshot: '真實', cache: '快取', mock: '模擬' };
 const PROVIDER = { yahoo: 'Yahoo Finance', twelvedata: 'Twelve Data' };
 
+/** For the owner's own devices. Most visitors never need it, so it stays folded until this device is paired. */
+function SyncSetting({ sync }) {
+  const [text, setText] = useState('');
+  const [bad, setBad] = useState(false);
+  if (sync.hub) {
+    return (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 break-words text-sm text-mute">自選股同步到{hubName(sync.hub)}{['off', 'refused'].includes(sync.state) && '，現在連不到'}</span>
+        <button onClick={sync.stop} className={btn('secondary', true)}>停止同步</button>
+      </div>
+    );
+  }
+  const submit = (e) => {
+    e.preventDefault();
+    setBad(!sync.pair(text));
+  };
+  return (
+    <details className="mb-4 text-sm">
+      <summary className="min-h-9 cursor-pointer text-mute hover:text-ink">在自己的裝置之間同步自選股</summary>
+      <form onSubmit={submit} className="flex gap-2 pt-1">
+        <input
+          value={text}
+          onChange={(e) => { setText(e.target.value); setBad(false); }}
+          name="sync"
+          aria-label="同步網址"
+          placeholder="貼上 AI 總機給的同步網址"
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          className="min-h-11 min-w-0 flex-1 rounded-full border border-edge bg-canvas px-5 text-base focus:border-ink"
+        />
+        <button type="submit" className={btn('primary')}>同步</button>
+      </form>
+      {bad && <p className="mt-2 text-bad" role="alert">這不是 AI 總機的同步網址，請從總機再複製一次。</p>}
+    </details>
+  );
+}
+
 /** Where the numbers come from and how old they are; the setup notes for developers come last. */
-export default function SourcePanel({ snapshot, intel, onClose }) {
+export default function SourcePanel({ snapshot, intel, sync, onClose }) {
   const { mode, toggleMode } = useSettings();
   const { sources } = snapshot;
   const when = (iso) => new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -23,6 +63,8 @@ export default function SourcePanel({ snapshot, intel, onClose }) {
         <span className="text-sm text-mute">漲跌顏色</span>
         <Tabs minor label="漲跌顏色" value={mode} onChange={(v) => v !== mode && toggleMode()} options={[['us', '綠漲紅跌'], ['tw', '紅漲綠跌']]} />
       </div>
+
+      <SyncSetting sync={sync} />
 
       {snapshot.warnings.length > 0 && (
         <ul className="mb-4 space-y-1 text-sm text-bad">

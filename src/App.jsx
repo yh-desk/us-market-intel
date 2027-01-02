@@ -199,7 +199,7 @@ function Dashboard() {
         )}
       </div>
 
-      {dialog === 'source' && <SourcePanel snapshot={snapshot} intel={intel} onClose={() => setDialog(null)} />}
+      {dialog === 'source' && <SourcePanel snapshot={snapshot} intel={intel} sync={watch.sync} onClose={() => setDialog(null)} />}
       {dialog === 'menu' && <MoreSheet tab={tab} onTab={goTab} updated={updated} onOpenSource={() => setDialog('source')} onClose={() => setDialog(null)} />}
       {dialog === 'search' && <SearchDialog intel={intel} onOpen={(sym) => { setDialog(null); openPanel(sym); }} onOpenGroup={openGroup} onClose={() => setDialog(null)} />}
       {!openFund && intel?.stocks[open] && <StockDrawer sym={open} intel={intel} news={news} watch={watch} onOpenGroup={openGroup} onClose={closePanel} />}

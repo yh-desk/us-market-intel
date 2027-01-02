@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PERIODS, periodReturn } from '../quant/indicators.js';
 import { fmtNum } from '../lib/format.js';
 import { WATCHABLE, watchableBySym, newsMatchesWatchlist } from '../lib/watchlist.js';
+import { hubName, hubOf, isThisComputer } from '../lib/watchsync.js';
 import { fmtDay, nameOf, phaseInfo, standing } from '../lib/intel.js';
 import { switchReason } from '../quant/strategy.js';
 import { btn, PageHead, Pct, Status } from './ui.jsx';
@@ -9,6 +10,37 @@ import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
 
 const DAY = PERIODS.find((p) => p.key === '1D');
+const KEPT = {
+  none: '清單只存在這台裝置的瀏覽器。',
+  ok: '手機和電腦會同步。',
+  wait: '正在同步…',
+  off: '現在連不到 AI 總機，改的先存在這台，連上後會自動同步。',
+  refused: '瀏覽器擋住了同步。按網址列左邊的圖示，把連到這台裝置的權限改成允許，再重新整理。',
+};
+
+/** Opened from the switchboard's link: ask once on this device before any list leaves it. */
+function Invite({ sync }) {
+  const [hub, setHub] = useState(() => (window.location.hash.startsWith('#sync=') ? hubOf(window.location.hash) : null));
+  const done = () => {
+    window.history.replaceState(null, '', '#watch');
+    setHub(null);
+  };
+  useEffect(() => {
+    if (hub && hub === sync.hub) done(); // already paired
+  }, [hub, sync.hub]);
+  if (!hub || hub === sync.hub) return null;
+  return (
+    <section className="card mb-5 p-4 md:p-5" aria-labelledby="sync-ask">
+      <h2 id="sync-ask" className="font-medium">要讓這台裝置同步自選股嗎？</h2>
+      <p className="mt-1 text-mute">清單會存到{hubName(hub)}。每台裝置原本加的股票都會留著。</p>
+      {isThisComputer(hub) && <p className="mt-1 text-mute">瀏覽器可能會問能不能連到這台電腦上的程式，請按「允許」。</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button onClick={() => { sync.pair(hub); done(); }} className={btn('primary')}>開始同步</button>
+        <button onClick={done} className={btn('onCard')}>不要</button>
+      </div>
+    </section>
+  );
+}
 
 /** Personal watchlist: where each stock stands against the rule, and its industry's money flow. */
 export default function Watchlist({ watch, snapshot, news, intel, onOpenStock, onSelect, onShowNews, onToast }) {
@@ -39,18 +71,18 @@ export default function Watchlist({ watch, snapshot, news, intel, onOpenStock, o
   };
 
   const remove = (sym) => {
-    const at = watch.list.indexOf(sym);
     watch.remove(sym);
-    onToast(`已把 ${sym} 移出自選股`, () => watch.restore(sym, at));
+    onToast(`已把 ${sym} 移出自選股`, () => watch.restore(sym));
   };
 
   const related = useMemo(() => news.filter((n) => newsMatchesWatchlist(n, watch.set)).length, [news, watch.set]);
 
   return (
     <>
-      <PageHead title="自選股" sub={`${watch.list.length} 檔，清單只存在這台裝置的瀏覽器。`}>
+      <PageHead title="自選股" sub={`${watch.list.length} 檔，${KEPT[watch.sync.hub ? watch.sync.state : 'none']}`}>
         <button onClick={onShowNews} disabled={!related} className={btn()}>相關新聞 {related} 則</button>
       </PageHead>
+      <Invite sync={watch.sync} />
       <form onSubmit={submit} className="mb-3 flex max-w-lg gap-2">
         <input
           value={input}
